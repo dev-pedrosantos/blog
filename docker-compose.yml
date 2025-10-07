@@ -1,0 +1,136 @@
+version: '3.8'
+
+services:
+  # Blog Platform Frontend
+  blog-frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    container_name: blog-platform
+    ports:
+      - "80:80"
+    environment:
+      - REACT_APP_API_URL=http://localhost:3001/api
+      - REACT_APP_ENVIRONMENT=production
+      - REACT_APP_VERSION=1.2.0
+      - REACT_APP_DEBUG=false
+    depends_on:
+      - blog-backend
+    networks:
+      - blog-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Blog Platform Backend (Optional)
+  blog-backend:
+    image: node:18-alpine
+    container_name: blog-backend
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - CORS_ORIGIN=http://localhost
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    working_dir: /app
+    command: npm start
+    networks:
+      - blog-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    profiles:
+      - backend
+
+  # Development Frontend
+  blog-dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development
+    container_name: blog-platform-dev
+    ports:
+      - "3000:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:3001/api
+      - REACT_APP_ENVIRONMENT=development
+      - REACT_APP_DEBUG=true
+    volumes:
+      - .:/app
+      - /app/node_modules
+    networks:
+      - blog-network
+    profiles:
+      - dev
+
+  # Nginx Proxy (for production)
+  nginx-proxy:
+    image: nginx:alpine
+    container_name: blog-proxy
+    ports:
+      - "443:443"
+    volumes:
+      - ./nginx-proxy.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - blog-frontend
+    networks:
+      - blog-network
+    restart: unless-stopped
+    profiles:
+      - ssl
+
+  # Database (Optional)
+  postgres:
+    image: postgres:15-alpine
+    container_name: blog-db
+    environment:
+      - POSTGRES_DB=blog_platform
+      - POSTGRES_USER=blog_user
+      - POSTGRES_PASSWORD=blog_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    networks:
+      - blog-network
+    restart: unless-stopped
+    profiles:
+      - database
+
+  # Redis (Optional)
+  redis:
+    image: redis:7-alpine
+    container_name: blog-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - blog-network
+    restart: unless-stopped
+    profiles:
+      - cache
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  blog-network:
+    driver: bridge
